@@ -3,7 +3,7 @@
 // Apps Script への同期リクエスト（他オリジン）はキャッシュ対象外で、通常通りネットワークに任せる。
 // CACHE_NAME の末尾は build.js がビルドごとに書き換える。
 
-const CACHE_NAME = 'shochu-tool-va97764751a';
+const CACHE_NAME = 'shochu-tool-vff4e3854dc';
 const APP_SHELL = [
   './',
   './index.html',
@@ -14,7 +14,8 @@ const APP_SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
+    // 新しい版を確実に取り込むため、ブラウザのHTTPキャッシュを通さずに取り直す
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL.map((u) => new Request(u, { cache: 'reload' }))))
   );
   self.skipWaiting();
 });
