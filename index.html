@@ -330,6 +330,16 @@ try {
           <legend>味わい <span class="muted">（ⓘ をタップすると説明が見られます）</span></legend>
           <div id="flavorFields"></div>
         </fieldset>
+
+        <fieldset>
+          <legend>産地</legend>
+          <div id="prefectureFields"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>麹 <span class="muted">（ⓘ をタップすると説明が見られます）</span></legend>
+          <div id="kojiFields"></div>
+        </fieldset>
       </div>
     </details>
 
@@ -491,6 +501,20 @@ const PRICE_BANDS = [
 
 const MATERIALS = ['芋', '麦', '米', '黒糖', 'その他'];
 
+// 産地の区切り（2026-12-06 第2弾）。上の6県以外（空欄を含む）は「その他」
+const PREFECTURE_GROUPS = ['鹿児島', '宮崎', '大分', '熊本', '福岡', '長崎', 'その他'];
+function prefectureGroupOf(product) {
+  const name = String((product && product.prefecture) || '').replace(/県$/, '');
+  return PREFECTURE_GROUPS.includes(name) && name !== 'その他' ? name : 'その他';
+}
+
+// 麹（2026-12-06 第2弾）。koji の文字に選んだ麹が含まれていれば一致（「黒麹・白麹ブレンド」は白・黒どちらでも一致）
+const KOJI_TYPES = ['白麹', '黒麹', '黄麹'];
+function kojiMatches(product, selected) {
+  const koji = String((product && product.koji) || '');
+  return selected.some((k) => koji.includes(k));
+}
+
 const FLAVOR_TAGS = ['すっきり・軽快', '華やか・フルーティー', '甘い香り', 'コク・濃厚', '香ばしい', '熟成・樽香'];
 
 const SERVING_STYLE_TAGS = ['ロック', '水割り', 'お湯割り', 'ソーダ割り', 'ストレート'];
@@ -537,6 +561,20 @@ function scoreProduct(product, criteria) {
     const matched = (product.servingStyles || []).some((s) => criteria.servingStyles.includes(s));
     if (matched) matchedCount++;
     breakdown.servingStyles = matched;
+  }
+
+  if (criteria.prefectures && criteria.prefectures.length > 0) {
+    totalCriteria++;
+    const matched = criteria.prefectures.includes(prefectureGroupOf(product));
+    if (matched) matchedCount++;
+    breakdown.prefecture = matched;
+  }
+
+  if (criteria.kojis && criteria.kojis.length > 0) {
+    totalCriteria++;
+    const matched = kojiMatches(product, criteria.kojis);
+    if (matched) matchedCount++;
+    breakdown.koji = matched;
   }
 
   const score = totalCriteria === 0 ? 0 : matchedCount / totalCriteria;
@@ -605,6 +643,8 @@ function hasAnyCriteria(criteria) {
     || (criteria.materials && criteria.materials.length)
     || (criteria.flavors && criteria.flavors.length)
     || (criteria.servingStyles && criteria.servingStyles.length)
+    || (criteria.prefectures && criteria.prefectures.length)
+    || (criteria.kojis && criteria.kojis.length)
   );
 }
 
@@ -964,6 +1004,13 @@ const FLAVOR_GLOSSARY = {
   '熟成・樽香': '樽で貯蔵したり長期間寝かせたりすることで生まれる、バニラ・カラメルのような香りや、角の取れたまろやかさ。ロックやストレートでゆっくり味わうのに向きます。',
 };
 
+// 麹の ⓘ（条件ボタン）。学ぶタブ「麹の種類」の表と同じ文を使う（2026-12-06）
+const KOJI_GLOSSARY = {
+  '白麹': 'まろやかで、やさしい口当たり。黒麹から生まれた麹で、現在の焼酎で広く使われる',
+  '黒麹': 'コクと力強さがあり、しっかりした飲みごたえ。芋焼酎や泡盛で古くから使われる',
+  '黄麹': '華やかでフルーティーな香り。日本酒と同じ麹で、温度管理が難しく扱いが繊細',
+};
+
 const MATERIAL_GLOSSARY = {
   '芋': 'さつま芋を主原料にした焼酎。鹿児島県・宮崎県が主な産地です。芋の品種（黄金千貫・紅はるか・紫芋など）や麹の違いで、甘い香りのものからすっきりしたものまで幅があります。お湯割りにすると香りが立ちます。',
   '麦': '大麦を主原料にした焼酎。大分県や長崎県の壱岐などが主な産地です。すっきり軽やかなものから、麦を焙煎したような香ばしいものまであり、水割りやソーダ割りにも合わせやすいです。',
@@ -1142,8 +1189,11 @@ async function initAuth() {
 
 // ---------- 用語集ポップアップ ----------
 
+// 用語集の説明（味わい・原料・麹）。なければ undefined
+function glossaryDef(term) { return FLAVOR_GLOSSARY[term] || MATERIAL_GLOSSARY[term] || KOJI_GLOSSARY[term]; }
+
 function openGlossary(term) {
-  const def = FLAVOR_GLOSSARY[term] || MATERIAL_GLOSSARY[term];
+  const def = glossaryDef(term);
   if (!def) return;
   document.getElementById('glossaryContent').innerHTML = `<h2>${escapeHtml(term)}</h2><p>${def}</p>`;
   document.getElementById('glossaryOverlay').classList.remove('hidden');
@@ -1154,7 +1204,7 @@ document.getElementById('glossaryCloseButton').addEventListener('click', () => {
 });
 
 function glossaryTagHtml(term, extraClass) {
-  const hasGlossary = FLAVOR_GLOSSARY[term] || MATERIAL_GLOSSARY[term];
+  const hasGlossary = glossaryDef(term);
   const cls = 'tag' + (hasGlossary ? ' glossary' : '') + (extraClass ? ' ' + extraClass : '');
   const safeTerm = escapeHtml(term);
   return `<span class="${cls}" data-term="${safeTerm}">${safeTerm}${hasGlossary ? ' ⓘ' : ''}</span>`;
@@ -1175,7 +1225,7 @@ document.body.addEventListener('click', (e) => {
 function renderCheckboxGroup(containerId, name, values, withGlossary) {
   const container = document.getElementById(containerId);
   container.innerHTML = values.map((v) => {
-    const info = withGlossary && (FLAVOR_GLOSSARY[v] || MATERIAL_GLOSSARY[v])
+    const info = withGlossary && glossaryDef(v)
       ? ` <span class="tag glossary" data-term="${v}" style="padding:1px 6px;">ⓘ</span>` : '';
     return `<label><input type="checkbox" name="${name}" value="${v}">${v}${info}</label>`;
   }).join('');
@@ -1186,6 +1236,8 @@ function initForm() {
   renderCheckboxGroup('materialFields', 'material', MATERIALS, true);
   renderCheckboxGroup('flavorFields', 'flavor', FLAVOR_TAGS, true);
   renderCheckboxGroup('servingStyleFields', 'servingStyle', SERVING_STYLE_TAGS);
+  renderCheckboxGroup('prefectureFields', 'prefecture', PREFECTURE_GROUPS);
+  renderCheckboxGroup('kojiFields', 'koji', KOJI_TYPES, true);
 }
 
 function getCheckedValues(name) {
@@ -1439,6 +1491,8 @@ function currentCriteria() {
     materials: getCheckedValues('material'),
     flavors: getCheckedValues('flavor'),
     servingStyles: getCheckedValues('servingStyle'),
+    prefectures: getCheckedValues('prefecture'),
+    kojis: getCheckedValues('koji'),
   };
 }
 
@@ -2132,9 +2186,9 @@ const LEARN_SECTIONS = [
         table: {
           head: ['麹', '味わいの傾向'],
           rows: [
-            ['黒麹', 'コクと力強さがあり、しっかりした飲みごたえ。芋焼酎や泡盛で古くから使われる'],
-            ['白麹', 'まろやかで、やさしい口当たり。黒麹から生まれた麹で、現在の焼酎で広く使われる'],
-            ['黄麹', '華やかでフルーティーな香り。日本酒と同じ麹で、温度管理が難しく扱いが繊細'],
+            ['黒麹', KOJI_GLOSSARY['黒麹']],
+            ['白麹', KOJI_GLOSSARY['白麹']],
+            ['黄麹', KOJI_GLOSSARY['黄麹']],
           ],
         },
         talk: '「黒」はコクがあってしっかり、「白」はまろやか、「黄」は華やかな香り、と覚えると選びやすいです。',
