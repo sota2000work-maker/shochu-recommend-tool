@@ -225,6 +225,10 @@
   .critChip { border: 1px solid var(--accent); background: var(--paper); color: var(--accent); }
   .critClear { border: 1px solid var(--border); background: var(--cream); color: var(--ink); }
   /* 画面の上・条件画面ここまで */
+  /* 料理の「もっと見る」と詳細の料理の目安（2026-12-09） */
+  .foodMoreBtn { min-height: 44px; margin: 4px 0 8px; padding: 0 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--paper); color: var(--accent); font-weight: 600; }
+  .foodLine { margin: 6px 0; font-size: 14px; }
+  .foodLine small { opacity: .75; }
   /* 結果カード・似た味わい（4ツール共通、2026-12-06） */
   /* カードは「ひと目版」：左に写真、右上に価格。説明文・コード・未確認の注意は詳細画面だけ */
   .pcard { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; grid-template-rows: auto auto auto auto 1fr;
@@ -321,6 +325,13 @@ try {
     <fieldset>
       <legend>飲み方</legend>
       <div id="servingStyleFields"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>料理 <span class="tag glossary" data-term="料理の目安" style="padding:1px 6px;">ⓘ</span></legend>
+      <div id="foodFields"></div>
+      <div id="foodMoreFields" class="hidden"></div>
+      <button type="button" id="foodMoreButton" class="foodMoreBtn" aria-expanded="false">もっと見る ▼</button>
     </fieldset>
 
     <details id="moreCriteria" class="moreCriteria">
@@ -519,6 +530,57 @@ const FLAVOR_TAGS = ['すっきり・軽快', '華やか・フルーティー', 
 
 const SERVING_STYLE_TAGS = ['ロック', '水割り', 'お湯割り', 'ソーダ割り', 'ストレート'];
 
+// ==== 料理（日本酒・焼酎で共通。ここから）====
+// 2026-12-09 設計書 共通/docs/specs/2026-12-09-food-pairing-sake-shochu-design.md
+// この印の間は 日本酒/scoring.js と 焼酎/scoring.js で一字一句同じにする（共通/food_sync.test.js で確かめる）。
+// 料理はシートに持たず、味のタグ → タイプ（foodStylesOf。ツールごと）→ 料理（FOODS_BY_STYLE）で計算する。
+const FOOD_TAGS = ['刺身・寿司', '焼き鳥', '唐揚げ・揚げ物', '天ぷら', '焼き魚', 'おでん・煮物', '餃子・中華', '肉料理', '鍋もの', 'チーズ・洋風', '冷奴・枝豆・サラダ', '珍味'];
+const FOOD_TAGS_TOP = 8; // 上に出す数。残りは「もっと見る」
+// タイプ → 料理。aroma＝薫酒／フレーヴァー、light＝爽酒／ライト、rich＝醇酒／リッチ、aged＝熟酒／キャラクター
+const FOODS_BY_STYLE = {
+  aroma: ['刺身・寿司', '天ぷら', '焼き魚', 'チーズ・洋風', '冷奴・枝豆・サラダ'],
+  light: ['刺身・寿司', '冷奴・枝豆・サラダ', '天ぷら', '焼き魚'],
+  rich: ['焼き鳥', 'おでん・煮物', '肉料理', '鍋もの', '唐揚げ・揚げ物', '餃子・中華', '珍味'],
+  aged: ['餃子・中華', '珍味', 'チーズ・洋風', '肉料理'],
+};
+const FOOD_STYLE_ORDER = ['aroma', 'light', 'rich', 'aged'];
+
+// その品の料理（料理ボタンの順）とタイプ
+function foodsForProduct(product) {
+  const styles = foodStylesOf(product);
+  const set = new Set();
+  styles.forEach((s) => FOODS_BY_STYLE[s].forEach((f) => set.add(f)));
+  return { foods: FOOD_TAGS.filter((f) => set.has(f)), styles };
+}
+
+// 選んだ料理のうち合うものと、それをもたらしたタイプの名前（カードの1行に使う）
+function foodMatch(product, selectedFoods) {
+  const sel = selectedFoods || [];
+  const styles = foodStylesOf(product);
+  const foods = FOOD_TAGS.filter((f) => sel.includes(f) && styles.some((s) => FOODS_BY_STYLE[s].includes(f)));
+  const labels = [];
+  styles.forEach((s) => {
+    const l = FOOD_STYLE_LABELS[s];
+    if (foods.some((f) => FOODS_BY_STYLE[s].includes(f)) && !labels.includes(l)) labels.push(l);
+  });
+  return { foods, labels };
+}
+// ==== 料理（日本酒・焼酎で共通。ここまで）====
+
+// 焼酎のタイプ（FBO「焼酎の基」の4タイプ：フレーヴァー・ライト・リッチ・キャラクター）。
+// タイプと料理の対応は焼酎の公式資料がなく、日本酒の似たタイプの対応を当てはめた店の目安（設計書 5章）
+const FOOD_STYLE_LABELS = { aroma: '華やかなタイプ', light: 'すっきりタイプ', rich: 'コクのあるタイプ', aged: '個性的なタイプ' };
+function foodStylesOf(product) {
+  const f = new Set((product && product.flavors) || []);
+  const has = {
+    aroma: f.has('華やか・フルーティー'),
+    light: f.has('すっきり・軽快'),
+    rich: f.has('コク・濃厚') || f.has('甘い香り'),
+    aged: f.has('熟成・樽香') || f.has('香ばしい'),
+  };
+  return FOOD_STYLE_ORDER.filter((s) => has[s]);
+}
+
 function priceBandsForProduct(price) {
   if (price === null || price === undefined) return [];
   return PRICE_BANDS.filter((b) => price >= b.min && price < b.max).map((b) => b.id);
@@ -575,6 +637,15 @@ function scoreProduct(product, criteria) {
     const matched = kojiMatches(product, criteria.kojis);
     if (matched) matchedCount++;
     breakdown.koji = matched;
+  }
+
+  // 料理（2026-12-09）：選んだ料理のどれか1つが、その品の料理の目安に入っていれば一致
+  if (criteria.foods && criteria.foods.length > 0) {
+    totalCriteria++;
+    const own = foodsForProduct(product).foods;
+    const matched = own.some((f) => criteria.foods.includes(f));
+    if (matched) matchedCount++;
+    breakdown.foods = matched;
   }
 
   const score = totalCriteria === 0 ? 0 : matchedCount / totalCriteria;
@@ -645,6 +716,7 @@ function hasAnyCriteria(criteria) {
     || (criteria.servingStyles && criteria.servingStyles.length)
     || (criteria.prefectures && criteria.prefectures.length)
     || (criteria.kojis && criteria.kojis.length)
+    || (criteria.foods && criteria.foods.length)
   );
 }
 
@@ -1190,7 +1262,11 @@ async function initAuth() {
 // ---------- 用語集ポップアップ ----------
 
 // 用語集の説明（味わい・原料・麹）。なければ undefined
-function glossaryDef(term) { return FLAVOR_GLOSSARY[term] || MATERIAL_GLOSSARY[term] || KOJI_GLOSSARY[term]; }
+// 料理の目安の説明（2026-12-09）
+const FOOD_GLOSSARY = {
+  '料理の目安': '香り・コクなどのタイプから見た目安です。メーカーのおすすめとは限りません。焼酎を「華やかなタイプ」「すっきりタイプ」「コクのあるタイプ」「個性的なタイプ」の4つに分け（料飲専門家団体連合会の分け方）、日本酒と同じ考え方で合いやすい料理を出しています。',
+};
+function glossaryDef(term) { return FLAVOR_GLOSSARY[term] || MATERIAL_GLOSSARY[term] || KOJI_GLOSSARY[term] || FOOD_GLOSSARY[term]; }
 
 function openGlossary(term) {
   const def = glossaryDef(term);
@@ -1238,6 +1314,8 @@ function initForm() {
   renderCheckboxGroup('servingStyleFields', 'servingStyle', SERVING_STYLE_TAGS);
   renderCheckboxGroup('prefectureFields', 'prefecture', PREFECTURE_GROUPS);
   renderCheckboxGroup('kojiFields', 'koji', KOJI_TYPES, true);
+  renderCheckboxGroup('foodFields', 'food', FOOD_TAGS.slice(0, FOOD_TAGS_TOP));
+  renderCheckboxGroup('foodMoreFields', 'food', FOOD_TAGS.slice(FOOD_TAGS_TOP));
 }
 
 function getCheckedValues(name) {
@@ -1486,8 +1564,27 @@ const COMPARE_ROWS = [
   { label: '産地', html: (p) => escapeHtml(p.prefecture || '') },
 ];
 
+// 料理の「もっと見る」：開け閉めはツールを開いている間だけ覚える。隠れている料理を選んでいる間は開いたまま（ボタンを隠す。2026-12-09）
+let foodMoreOpen = false;
+function updateFoodMore() {
+  const anyHiddenChecked = !!document.querySelector('#foodMoreFields input:checked');
+  const open = foodMoreOpen || anyHiddenChecked;
+  document.getElementById('foodMoreFields').classList.toggle('hidden', !open);
+  const btn = document.getElementById('foodMoreButton');
+  btn.textContent = open ? 'たたむ ▲' : 'もっと見る ▼';
+  btn.classList.toggle('hidden', anyHiddenChecked);
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+document.getElementById('foodMoreButton').addEventListener('click', () => { foodMoreOpen = !foodMoreOpen; updateFoodMore(); });
+
+// 今の料理の条件（料理ボタンで選んだもの）。カードの1行に使う
+let currentFoods = [];
+
 function currentCriteria() {
+  updateFoodMore();
+  currentFoods = FOOD_TAGS.filter((f) => getCheckedValues('food').includes(f));
   return {
+    foods: currentFoods,
     freeText: document.getElementById('recommendFreeText').value.trim(),
     priceBandIds: priceLabelsToBandIds(getCheckedValues('price')),
     materials: getCheckedValues('material'),
@@ -1521,7 +1618,21 @@ function cardTagItems(p) {
 function cardHighlightText(p) { return p.highlight || ''; }
 function cardTitlePrefixHtml() { return ''; }
 function cardExtraClass() { return ''; }
-function cardReasonHtml() { return ''; }
+// 料理を選んでいて合うときだけ、カードに目安の1行（2026-12-09）
+function cardReasonHtml(entry) {
+  if (!entry || !entry.breakdown || entry.breakdown.foods !== true) return '';
+  const m = foodMatch(entry.product, currentFoods);
+  if (!m.foods.length) return '';
+  return `<div class="reason pcReason">🍽 料理の目安：${escapeHtml(m.foods.join('、'))}（${escapeHtml(m.labels.join('、'))}）</div>`;
+}
+
+// 詳細の「料理の目安」（料理なしの品は出さない。2026-12-09）
+function foodDetailHtml(p) {
+  const r = foodsForProduct(p);
+  if (!r.foods.length) return '';
+  const labels = r.styles.map((s) => FOOD_STYLE_LABELS[s]).filter((l, i, a) => a.indexOf(l) === i);
+  return `<div class="foodLine">${glossaryTagHtml('料理の目安')} ${escapeHtml(r.foods.join('、'))}<small>（${escapeHtml(labels.join('、'))}）</small></div>`;
+}
 
 // 一覧タブ：検索欄の絞り込みと「かんたん絞り込み」（1つだけ選べる）
 function listTextFilter(products, q) { return products.filter((p) => matchesFreeText(p, q)); }
@@ -1962,6 +2073,7 @@ function openDetail(code) {
     ${metaLineHtml(p)}
     <div>${(p.flavors || []).map((f) => glossaryTagHtml(f)).join('')}</div>
     <div>${(p.servingStyles || []).map((s) => glossaryTagHtml(s)).join('')}</div>
+    ${foodDetailHtml(p)}
     ${p.highlight ? `<div class="highlight">${escapeHtml(p.highlight)}</div>` : ''}
     ${statusNoteHtml(p)}
     ${similarSectionHtml(p)}
