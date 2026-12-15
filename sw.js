@@ -3,7 +3,7 @@
 // Apps Script への同期リクエスト（他オリジン）はキャッシュ対象外で、通常通りネットワークに任せる。
 // CACHE_NAME の末尾は build.js がビルドごとに書き換える。
 
-const CACHE_NAME = 'shochu-tool-v89cd9fe163';
+const CACHE_NAME = 'shochu-tool-v7286ca76e0';
 const APP_SHELL = [
   './',
   './index.html',
