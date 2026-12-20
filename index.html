@@ -541,7 +541,7 @@ const SERVING_STYLE_TAGS = ['ロック', '水割り', 'お湯割り', 'ソーダ
 // ==== 料理（日本酒・焼酎で共通。ここから）====
 // 2026-12-09 設計書 共通/docs/specs/2026-12-09-food-pairing-sake-shochu-design.md
 // この印の間は 日本酒/scoring.js と 焼酎/scoring.js で一字一句同じにする（共通/food_sync.test.js で確かめる）。
-// 料理はシートに持たず、味のタグ → タイプ（foodStylesOf。ツールごと）→ 料理（FOODS_BY_STYLE）で計算する。
+// 料理はシートに持たず、味のタグ → タイプ（foodStylesOf。ツールごと）→ 料理（FOODS_BY_STYLE）で計算し、説明文に料理名がある料理を足す（2026-12-20 第3弾）。
 const FOOD_TAGS = ['刺身・寿司', '焼き鳥', '唐揚げ・揚げ物', '天ぷら', '焼き魚', 'おでん・煮物', '餃子・中華', '肉料理', '鍋もの', 'チーズ・洋風', '冷奴・枝豆・サラダ', '珍味'];
 const FOOD_TAGS_TOP = 8; // 上に出す数。残りは「もっと見る」
 // タイプ → 料理。aroma＝薫酒／フレーヴァー、light＝爽酒／ライト、rich＝醇酒／リッチ、aged＝熟酒／キャラクター
@@ -553,24 +553,56 @@ const FOODS_BY_STYLE = {
 };
 const FOOD_STYLE_ORDER = ['aroma', 'light', 'rich', 'aged'];
 
-// その品の料理（料理ボタンの順）とタイプ
+// 説明文に料理名があれば、その料理にも合うとみなす（2026-12-20 第3弾）。探す言葉は説明文の裏付け（PROOF_WORDS）と同じ表。
+// 「鍋」だけだと地名（高鍋町など）に、「豆腐」だけだと「麻婆豆腐」に当たるので、言葉を絞っている
+const FOOD_PROOF_WORDS = {
+  '刺身・寿司': ['刺身', 'お造り', '寿司', '鮨'],
+  '焼き鳥': ['焼き鳥', '焼鳥'],
+  '唐揚げ・揚げ物': ['唐揚げ', 'から揚げ', '揚げ物', 'フライ'],
+  '天ぷら': ['天ぷら', '天麩羅'],
+  '焼き魚': ['焼き魚', '焼魚', '魚料理'],
+  'おでん・煮物': ['おでん', '煮物', '煮込み'],
+  '餃子・中華': ['餃子', '中華'],
+  '肉料理': ['肉料理', 'ステーキ', '焼肉', '牛肉', '豚肉'],
+  '鍋もの': ['鍋物', '鍋もの', 'お鍋', '鍋料理'],
+  'チーズ・洋風': ['チーズ', '洋食', '洋風'],
+  '冷奴・枝豆・サラダ': ['冷奴', '冷や奴', '湯豆腐', '枝豆', 'サラダ'],
+  '珍味': ['珍味', '塩辛', '酒盗', 'からすみ'],
+};
+const FOOD_TEXT_LABEL = '説明文より';
+
+// 説明文（descriptionSearchValues。ツールごと）に料理名がある料理（料理ボタンの順）
+function textFoodsOf(product) {
+  const text = descriptionSearchValues(product || {}).filter(Boolean).join(' ').normalize('NFKC');
+  if (!text) return [];
+  return FOOD_TAGS.filter((f) => FOOD_PROOF_WORDS[f].some((w) => text.includes(w.normalize('NFKC'))));
+}
+
+// その品の料理（料理ボタンの順）とタイプ。textFoods は説明文だけで決まった料理（タイプでも合う料理は入れない）、
+// labels は詳細に出す名前（タイプの名前、説明文だけの料理があれば最後に「説明文より」）
 function foodsForProduct(product) {
   const styles = foodStylesOf(product);
   const set = new Set();
   styles.forEach((s) => FOODS_BY_STYLE[s].forEach((f) => set.add(f)));
-  return { foods: FOOD_TAGS.filter((f) => set.has(f)), styles };
+  const textFoods = textFoodsOf(product).filter((f) => !set.has(f));
+  textFoods.forEach((f) => set.add(f));
+  const labels = styles.map((s) => FOOD_STYLE_LABELS[s]).filter((l, i, a) => a.indexOf(l) === i);
+  if (textFoods.length) labels.push(FOOD_TEXT_LABEL);
+  return { foods: FOOD_TAGS.filter((f) => set.has(f)), styles, textFoods, labels };
 }
 
-// 選んだ料理のうち合うものと、それをもたらしたタイプの名前（カードの1行に使う）
+// 選んだ料理のうち合うものと、それをもたらしたタイプの名前（カードの1行に使う）。説明文だけで合った料理があれば「説明文より」
 function foodMatch(product, selectedFoods) {
   const sel = selectedFoods || [];
   const styles = foodStylesOf(product);
-  const foods = FOOD_TAGS.filter((f) => sel.includes(f) && styles.some((s) => FOODS_BY_STYLE[s].includes(f)));
+  const textFoods = foodsForProduct(product).textFoods;
+  const foods = FOOD_TAGS.filter((f) => sel.includes(f) && (styles.some((s) => FOODS_BY_STYLE[s].includes(f)) || textFoods.includes(f)));
   const labels = [];
   styles.forEach((s) => {
     const l = FOOD_STYLE_LABELS[s];
     if (foods.some((f) => FOODS_BY_STYLE[s].includes(f)) && !labels.includes(l)) labels.push(l);
   });
+  if (foods.some((f) => textFoods.includes(f))) labels.push(FOOD_TEXT_LABEL);
   return { foods, labels };
 }
 // ==== 料理（日本酒・焼酎で共通。ここまで）====
@@ -1027,21 +1059,7 @@ const EXACT_TERMS = exactTermTable([
 // 本流かどうか：焼酎は小容量を後ろへ回さない（2026-12-11 第2弾。小容量の扱いはワインだけ）
 const SMALL_VOLUME_MAX_ML = 0;
 function smallVolumeApplies() { return false; }
-// 説明文の裏付けで探す言葉（選んだ料理・飲み方ごと）。「鍋」だけだと「高鍋町」（黒木本店）に当たるので鍋物などで探す
-const FOOD_PROOF_WORDS = {
-  '刺身・寿司': ['刺身', 'お造り', '寿司', '鮨'],
-  '焼き鳥': ['焼き鳥', '焼鳥'],
-  '唐揚げ・揚げ物': ['唐揚げ', 'から揚げ', '揚げ物', 'フライ'],
-  '天ぷら': ['天ぷら', '天麩羅'],
-  '焼き魚': ['焼き魚', '焼魚', '魚料理'],
-  'おでん・煮物': ['おでん', '煮物', '煮込み'],
-  '餃子・中華': ['餃子', '中華'],
-  '肉料理': ['肉料理', 'ステーキ', '焼肉', '牛肉', '豚肉'],
-  '鍋もの': ['鍋物', '鍋もの', 'お鍋', '鍋料理'],
-  'チーズ・洋風': ['チーズ', '洋食', '洋風'],
-  '冷奴・枝豆・サラダ': ['冷奴', '冷や奴', '枝豆', 'サラダ', '豆腐'],
-  '珍味': ['珍味', '塩辛', '酒盗', 'からすみ'],
-};
+// 説明文の裏付けで探す言葉（選んだ料理・飲み方ごと）。料理の言葉は料理（共通）ブロックの FOOD_PROOF_WORDS（2026-12-20 第3弾で移した）
 const PROOF_WORDS = [
   { key: 'foods', words: FOOD_PROOF_WORDS },
   { key: 'servingStyles', words: { 'お湯割り': ['お湯割り', '湯割り'], 'ソーダ割り': ['ソーダ割り', 'ソーダ', '炭酸'] } }, // ロック・水割り・ストレートは値そのものを探す
@@ -1117,8 +1135,11 @@ function orderHits(hits, mode) {
 function isFeatured(p) { return !!p && (p.featured === true || String(p.featured).toLowerCase() === 'true'); }
 
 // 結果の並び（2026-12-11）：compareCore（並び・容量まとめの共通ブロック）→ 店のおすすめ → 日替わり
+// 店のおすすめで先に出すのは、条件に全部合う品で、名前などで当たった品だけ（一部だけ合う品・説明文だけの当たりの中では先に出さない。2026-12-20 第3弾）
+// 条件を1つも選ばない（フリーワードだけ）ときは全部合う扱い（isFull と同じ考え方）
+function featuredFirst(e) { const full = (e && e.totalCriteria === 0) || rankNum(e && e.score, 0) === 1; return isFeatured(e && e.product) && full && rankNum(e.textTier, 1) === 1 ? 1 : 0; }
 function compareScored(a, b) {
-  return compareCore(a, b) || isFeatured(b.product) - isFeatured(a.product) || rankNum(a.daily, 0) - rankNum(b.daily, 0);
+  return compareCore(a, b) || featuredFirst(b) - featuredFirst(a) || rankNum(a.daily, 0) - rankNum(b.daily, 0);
 }
 
 // 時期が変わると古くなる記述（限定・受賞・販売量No.1・〇年連続・唯一・新商品・リニューアル・〇年ヴィンテージ）。
@@ -1991,11 +2012,11 @@ function cardReasonHtml(entry) {
 }
 
 // 詳細の「料理の目安」（料理なしの品は出さない。2026-12-09）
+// 説明文だけで決まった料理があれば括弧の最後に「説明文より」（labels は scoring の foodsForProduct が作る。2026-12-20 第3弾）
 function foodDetailHtml(p) {
   const r = foodsForProduct(p);
   if (!r.foods.length) return '';
-  const labels = r.styles.map((s) => FOOD_STYLE_LABELS[s]).filter((l, i, a) => a.indexOf(l) === i);
-  return `<div class="foodLine">${glossaryTagHtml('料理の目安')} ${escapeHtml(r.foods.join('、'))}<small>（${escapeHtml(labels.join('、'))}）</small></div>`;
+  return `<div class="foodLine">${glossaryTagHtml('料理の目安')} ${escapeHtml(r.foods.join('、'))}<small>（${escapeHtml(r.labels.join('、'))}）</small></div>`;
 }
 
 // 一覧タブ：検索欄の絞り込みと「かんたん絞り込み」（1つだけ選べる）。名前などで当たった品を先に、説明文だけで当たった品を後ろに（2026-12-11）
